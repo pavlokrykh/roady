@@ -158,6 +158,7 @@ func _register_inputs() -> void:
 	_key("horn", KEY_H)
 	_key("radio", KEY_R)
 	_key("sleep", KEY_Z)
+	_key("camera_view", KEY_V)     # first/third person while driving
 	_key("pause", KEY_ESCAPE)
 	for i in range(6):
 		_key("slot_%d" % (i + 1), KEY_1 + i)

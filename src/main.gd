@@ -428,7 +428,22 @@ func _run_drive_test() -> void:
 		for i in range(60 * 12):
 			await get_tree().physics_frame
 			max_speed = maxf(max_speed, starter_car.speed_kmh())
-			if i == 420:
+			if i == 120:
+				Input.action_press("camera_view")
+			elif i == 126:
+				Input.action_release("camera_view")
+			elif i == 200:
+				if not player.third_person or player.camera.global_position\
+						.distance_to(starter_car.global_position) < 4.0:
+					failures.append("V did not switch to chase camera")
+				Input.action_press("camera_view")
+			elif i == 206:
+				Input.action_release("camera_view")
+			elif i == 280:
+				if player.third_person or player.camera.global_position\
+						.distance_to(starter_car.seat_global_position()) > 2.0:
+					failures.append("V did not restore cabin camera")
+			elif i == 420:
 				x_before_turn = starter_car.global_position.x
 				Input.action_press("move_left")
 			elif i == 540:

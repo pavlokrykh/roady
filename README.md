@@ -46,6 +46,7 @@ regenerates when you're fed and watered.
 | F | — | headlights |
 | H | — | horn |
 | R | — | radio |
+| V | — | first / third person view |
 | Z | sleep (night) | sleep (stopped) |
 | 1–6 | use/equip pocket item | use pocket item |
 | LMB | use held item (pour, drink, fill) | — |

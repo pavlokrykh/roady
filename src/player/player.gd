@@ -23,9 +23,11 @@ var inspect_text := ""
 var hold_progress := 0.0                 # 0..1 while holding E on something
 
 var camera: Camera3D = null
+var third_person := false                # chase cam while driving (V toggles)
 var _hand_anchor: Node3D = null
 var _ray: RayCast3D = null
 var _pitch := 0.0
+var _chase_pos := Vector3.ZERO
 var _hold_target: Node = null
 var _hold_time := 0.0
 var _consume_cooldown := 0.0
@@ -61,9 +63,16 @@ func _input(event: InputEvent) -> void:
 	if Game.state != Game.State.PLAYING:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if third_person:
+			return        # chase cam owns the camera transform
 		rotate_y(-event.relative.x * MOUSE_SENS)
 		_pitch = clampf(_pitch - event.relative.y * MOUSE_SENS, -1.45, 1.45)
 		camera.rotation.x = _pitch
+
+
+func _process(delta: float) -> void:
+	if third_person and mode == PMode.SEATED and is_instance_valid(seat_car):
+		_update_chase_cam(delta)
 
 
 func _physics_process(delta: float) -> void:
@@ -112,10 +121,42 @@ func _seated(_delta: float) -> void:
 	if Input.is_action_just_pressed("interact") and seat_car:
 		seat_car.exit()
 		return
-	current_prompt = "E get out · C start/stop · F lights · H horn · R radio · Space brake · Z sleep"
+	if Input.is_action_just_pressed("camera_view"):
+		set_third_person(not third_person)
+	current_prompt = "E get out · C start/stop · F lights · H horn · R radio · V view · Space brake · Z sleep"
 	if seat_car and not seat_car.sim.running and seat_car.sim.stall_reason != "":
 		pass
 	inspect_text = ""
+
+
+# ------------------------------------------------------------- chase camera
+
+func set_third_person(on: bool) -> void:
+	third_person = on and mode == PMode.SEATED and is_instance_valid(seat_car)
+	camera.top_level = third_person
+	if third_person:
+		_chase_pos = _chase_anchor()    # snap behind the car, no swoop-in
+		_update_chase_cam(0.0)
+	else:
+		# Back to the head: local transform relative to the player again.
+		camera.position = Vector3(0, 0.38 if mode == PMode.SEATED else 1.62, 0)
+		camera.rotation = Vector3(_pitch, 0, 0)
+
+
+func _chase_anchor() -> Vector3:
+	# Behind and above the car (car forward is -Z).
+	return seat_car.global_position + seat_car.global_basis.z * 6.5 + Vector3.UP * 2.8
+
+
+func _update_chase_cam(delta: float) -> void:
+	var desired := _chase_anchor()
+	# Keep the camera out of the dirt on dips and crests.
+	var floor_y := seat_car.global_position.y + 1.2
+	desired.y = maxf(desired.y, floor_y)
+	_chase_pos = desired if delta <= 0.0 else _chase_pos.lerp(desired, 1.0 - pow(0.002, delta))
+	_chase_pos.y = maxf(_chase_pos.y, floor_y)
+	camera.global_position = _chase_pos
+	camera.look_at(seat_car.global_position + Vector3.UP * 1.1)
 
 
 func sit_in(car: Car) -> void:
@@ -145,6 +186,8 @@ func stand_at(world_pos: Vector3) -> void:
 	mode = PMode.WALKING
 	var car := seat_car
 	seat_car = null
+	if third_person:
+		set_third_person(false)
 	camera.position.y = 1.62
 	call_deferred("_deferred_reparent_to_world", world_pos, car)
 

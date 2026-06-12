@@ -1,0 +1,8 @@
+# Godot
+.godot/
+
+# Local
+logs/
+*.log
+.DS_Store
+.claude/settings.local.json

@@ -1,0 +1,38 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="The Long Road"
+run/main_scene="res://src/main.tscn"
+config/features=PackedStringArray("4.6")
+
+[autoload]
+
+Bus="*res://src/autoload/bus.gd"
+Game="*res://src/autoload/game.gd"
+
+[display]
+
+window/size/viewport_width=1440
+window/size/viewport_height=810
+
+[layer_names]
+
+3d_physics/layer_1="world"
+3d_physics/layer_2="car"
+3d_physics/layer_3="items"
+3d_physics/layer_4="player"
+3d_physics/layer_5="interact"
+3d_physics/layer_6="debris"
+
+[rendering]
+
+anti_aliasing/quality/msaa_3d=2

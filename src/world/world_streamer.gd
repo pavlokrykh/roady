@@ -618,7 +618,7 @@ func _ensure_planned(zt: float) -> void:
 		else:
 			rec.id = _pick_loot_item()
 		_planned.append(rec)
-		_next_loot_z -= _lrng.randf_range(110.0, 300.0)
+		_next_loot_z -= _lrng.randf_range(450.0, 1100.0)
 
 
 func _pick_struct_kind() -> String:
@@ -685,6 +685,17 @@ func _spawn_structure(rec: Dictionary, chunk: Node3D) -> void:
 		chunk.add_child(node)
 		node.global_position = Vector3(rec.x, 0.0, rec.z)
 		node.rotation.y = rec.yaw
+		# Cars built inside structures (garage project car) must not be freed
+		# with their chunk — the player may be driving them by then. Hand them
+		# to the streamer's derelict pass, which protects Game.current_car and
+		# has_driver before despawning anything.
+		for c in node.find_children("*", "", true, false):
+			if c is Car:
+				var xf: Transform3D = c.global_transform
+				c.get_parent().remove_child(c)
+				add_child(c)
+				c.global_transform = xf
+				_derelicts.append(c)
 
 
 func _spawn_derelict(rec: Dictionary) -> void:

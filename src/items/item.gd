@@ -70,6 +70,7 @@ func set_free(world: Node, xform: Transform3D, inherit_velocity := Vector3.ZERO)
 	collision_layer = LAYER_ITEMS
 	collision_mask = MASK_FREE
 	linear_velocity = inherit_velocity
+	angular_velocity = Vector3.ZERO
 
 
 func interact_label() -> String:

@@ -43,6 +43,8 @@ func _ready() -> void:
 func start_run(seed_value: int = 0) -> void:
 	world_seed = seed_value if seed_value != 0 else randi()
 	rng.seed = world_seed
+	player = null        # stale after scene reload; main.gd reassigns
+	current_car = null
 	health = 100.0
 	hunger = 100.0
 	thirst = 100.0
@@ -102,18 +104,22 @@ func eat(food: float, water: float) -> void:
 
 func sleep_until_dawn() -> void:
 	var target := 6.5
-	var skipped := fposmod(target - hour, 24.0)
-	hour = target
-	if skipped > 4.0:
+	if hour > target:     # only crossing midnight advances the calendar
 		day += 1
+	hour = target
 	fatigue = 100.0
-	health = minf(health + 25.0, 100.0)
-	hunger = maxf(hunger - 12.0, 5.0)
-	thirst = maxf(thirst - 15.0, 5.0)
+	# Healing in your sleep requires being fed and watered, and is modest —
+	# sleep shouldn't dominate eating.
+	if hunger > 25.0 and thirst > 25.0:
+		health = minf(health + 12.0, 100.0)
+	hunger = maxf(hunger - 14.0, 5.0)
+	thirst = maxf(thirst - 18.0, 5.0)
 	Bus.player_slept.emit()
 
 
 func report_distance(meters: float) -> void:
+	if state != State.PLAYING:
+		return
 	var prev_km := int(distance / 1000.0)
 	distance = maxf(distance, meters)
 	if int(distance / 1000.0) > prev_km:

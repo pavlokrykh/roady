@@ -312,9 +312,12 @@ func _road_x(z: float) -> float:
 		_world_checked = true
 		var scene := get_tree().current_scene
 		if scene != null:
-			var node := scene.get_node_or_null("Module_world")
-			if node != null and node.has_method("road_x"):
-				_world_node = node
+			# Name-agnostic: the streamer renames itself, so find any direct
+			# child of Main exposing road_x().
+			for node in scene.get_children():
+				if node.has_method("road_x"):
+					_world_node = node
+					break
 	if _world_node != null and is_instance_valid(_world_node):
 		return _world_node.road_x(z)
 	if _has_world_file:

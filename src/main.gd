@@ -53,6 +53,10 @@ func _ready() -> void:
 		_run_shots()
 	elif "--drivetest" in args:
 		_run_drive_test()
+	elif "--longdrive" in args:
+		_run_long_drive()
+	elif "--exittest" in args:
+		_run_exit_test()
 
 
 func _setup_optional_modules() -> void:
@@ -211,6 +215,188 @@ func _run_boot_test() -> void:
 	get_tree().quit(0)
 
 
+# --------------------------------------------------------------- long drive
+# Streams several km of world at 5x time: catches chunk spawn/despawn bugs,
+# structure-embedded car handling, and long-haul sim drift.
+
+func _run_long_drive() -> void:
+	print("LONGDRIVE: starting")
+	Bus.car_stalled.connect(func(_c, r): print("LONGDRIVE: stall: %s at %.0f m" % [r, Game.distance]))
+	Bus.car_crashed.connect(func(_c, i, _p): print("LONGDRIVE: crash %.1f at %.0f m" % [i, Game.distance]))
+	Bus.part_torn_off.connect(func(_c, p): print("LONGDRIVE: tore off %s at %.0f m" % [p.part_id, Game.distance]))
+	await get_tree().create_timer(1.5).timeout
+	starter_car.enter(player)
+	await get_tree().create_timer(0.3).timeout
+	starter_car.get_part("fuel_tank").fluid = 30.0
+
+	var ws = modules.get("world")
+	var frames := 0
+	var stuck_frames := 0
+	var reverse_frames := 0
+	Input.action_press("move_forward")
+	while Game.distance < 1800.0 and frames < 60 * 60 * 8:
+		await get_tree().physics_frame
+		frames += 1
+		if frames % 1800 == 0:
+			print("LONGDRIVE: ... %.0f m, %.0f km/h, running=%s" % [Game.distance,
+					starter_car.speed_kmh() if is_instance_valid(starter_car) else -1.0,
+					str(starter_car.sim.running) if is_instance_valid(starter_car) else "?"])
+		if not is_instance_valid(starter_car) or not is_instance_valid(player):
+			break
+		# A seized engine is unrecoverable: bail with diagnostics.
+		var eng := starter_car.get_part("engine")
+		if eng == null or eng.condition <= 0.0:
+			print("LONGDRIVE: engine seized/destroyed, aborting")
+			break
+		# Re-crank after any stall.
+		if not starter_car.sim.running:
+			if not Input.is_action_pressed("crank"):
+				Input.action_press("crank")
+		elif Input.is_action_pressed("crank"):
+			Input.action_release("crank")
+		# Back away from whatever we're pinned against.
+		if reverse_frames > 0:
+			reverse_frames -= 1
+			Input.action_press("move_back")
+			Input.action_release("move_forward")
+			Input.action_press("move_right")
+			if reverse_frames == 0:
+				Input.action_release("move_back")
+				Input.action_release("move_right")
+			continue
+		# Limp mode: don't cook a damaged engine.
+		if starter_car.sim.heat > 112.0:
+			Input.action_release("move_forward")
+			continue
+		# Stuck against an obstacle: schedule a reverse burst.
+		if starter_car.sim.running and Input.is_action_pressed("move_forward") \
+				and starter_car.speed_kmh() < 3.0:
+			stuck_frames += 1
+			if stuck_frames > 240:
+				stuck_frames = 0
+				reverse_frames = 130
+				continue
+		else:
+			stuck_frames = 0
+		# Crashes can spin the car around: U-turn until heading north again.
+		var heading_north: bool = (-starter_car.global_basis.z).z < -0.2
+		if not heading_north:
+			if starter_car.speed_kmh() > 20.0:
+				Input.action_release("move_forward")
+			elif starter_car.sim.running and not Input.is_action_pressed("move_forward"):
+				Input.action_press("move_forward")
+			Input.action_press("move_left")
+			Input.action_release("move_right")
+			continue
+		# Cruise control: cap speed so crashes stay survivable.
+		if starter_car.speed_kmh() > 58.0:
+			Input.action_release("move_forward")
+		elif starter_car.sim.running and not Input.is_action_pressed("move_forward"):
+			Input.action_press("move_forward")
+		# Duty-cycled steering toward the road centerline (gentler than
+		# full-frame bang-bang, avoids high-speed weave).
+		var err: float = (ws.road_x(starter_car.global_position.z) if ws else 0.0) \
+				- starter_car.global_position.x
+		var steer_on := frames % 4 < 2
+		if err < -2.5 and steer_on:
+			Input.action_press("move_left")
+			Input.action_release("move_right")
+		elif err > 2.5 and steer_on:
+			Input.action_press("move_right")
+			Input.action_release("move_left")
+		else:
+			Input.action_release("move_left")
+			Input.action_release("move_right")
+	Input.action_release("move_forward")
+	Input.action_release("move_left")
+	Input.action_release("move_right")
+	Input.action_release("crank")
+	Engine.time_scale = 1.0
+
+	var failures: Array[String] = []
+	if not is_instance_valid(player):
+		failures.append("player node was freed mid-drive")
+	if not is_instance_valid(starter_car):
+		failures.append("car node was freed mid-drive")
+	if Game.distance < 1800.0:
+		failures.append("only covered %.0f m" % Game.distance)
+	if is_instance_valid(starter_car):
+		print("LONGDRIVE: %.0f m, fuel %.1f L left, engine %d%%, heat %d°C" % [
+			Game.distance, starter_car.fuel_amount(),
+			int(starter_car.get_part("engine").condition if starter_car.get_part("engine") else -1),
+			int(starter_car.sim.heat)])
+	if failures.is_empty():
+		print("LONGDRIVE OK")
+		get_tree().quit(0)
+	else:
+		for f in failures:
+			print("LONGDRIVE FAIL: " + f)
+		get_tree().quit(1)
+
+
+# ---------------------------------------------------------------- exit test
+# Repro probe for "car sinks into the ground after getting out": enter the
+# starter car, idle, exit, then watch the car's Y for several seconds.
+
+func _run_exit_test() -> void:
+	print("EXITTEST: starting")
+	await get_tree().create_timer(1.5).timeout
+	var y0 := starter_car.global_position.y
+	print("EXITTEST: settled car y=%.3f" % y0)
+
+	starter_car.enter(player)
+	for i in range(180):
+		await get_tree().physics_frame
+		if i % 60 == 0:
+			print("EXITTEST seated f=%d: car y=%.3f" % [i, starter_car.global_position.y])
+
+	print("EXITTEST: exiting — car y=%.3f" % starter_car.global_position.y)
+	starter_car.exit()
+	var min_y := starter_car.global_position.y
+	for i in range(480):
+		await get_tree().physics_frame
+		min_y = minf(min_y, starter_car.global_position.y)
+		if i % 30 == 0:
+			var w: VehicleWheel3D = starter_car.wheel_nodes.values()[0]
+			print("EXITTEST after-exit f=%d: car y=%.3f vel_y=%.2f contact=%s player_y=%.2f" % [
+				i, starter_car.global_position.y, starter_car.linear_velocity.y,
+				str(w.is_in_contact()), player.global_position.y])
+
+	var drop := y0 - starter_car.global_position.y
+	print("EXITTEST: final car y=%.3f (min %.3f), drop from settled: %.3f m" % [
+		starter_car.global_position.y, min_y, drop])
+	var failures: Array[String] = []
+	if drop > 0.35 or min_y < y0 - 0.5:
+		failures.append("car sank %.2f m after exit" % drop)
+	if player.mode != Player.PMode.WALKING:
+		failures.append("player not walking after exit")
+	if player.collision_layer == 0:
+		failures.append("player collision never re-enabled")
+
+	# Full cycle: get back in and out once more.
+	starter_car.enter(player)
+	for i in range(60):
+		await get_tree().physics_frame
+	if player.mode != Player.PMode.SEATED:
+		failures.append("re-enter failed")
+	starter_car.exit()
+	for i in range(120):
+		await get_tree().physics_frame
+	var drop2 := y0 - starter_car.global_position.y
+	print("EXITTEST: after 2nd cycle car y=%.3f (drop %.3f)" % [
+		starter_car.global_position.y, drop2])
+	if drop2 > 0.35:
+		failures.append("car sank %.2f m after second exit" % drop2)
+
+	if failures.is_empty():
+		print("EXITTEST OK")
+		get_tree().quit(0)
+	else:
+		for f in failures:
+			print("EXITTEST FAIL: " + f)
+		get_tree().quit(1)
+
+
 # --------------------------------------------------------------- drive test
 # End-to-end driving loop through the REAL input path: enter, crank with C,
 # hold W, verify speed/distance/fuel burn, brake, get out.
@@ -259,12 +445,24 @@ func _run_drive_test() -> void:
 			failures.append("distance only %.1f m" % Game.distance)
 		if starter_car.fuel_amount() >= fuel0:
 			failures.append("no fuel burned while driving")
+		# Hold the brake until the car stops (holding S past zero means
+		# reverse, so release like a player would), then verify it stays put.
 		Input.action_press("move_back")
-		for i in range(60 * 4):
+		var brake_frames := 0
+		while starter_car.speed_kmh() > 2.0 and brake_frames < 60 * 8:
 			await get_tree().physics_frame
+			brake_frames += 1
 		Input.action_release("move_back")
-		if starter_car.speed_kmh() > 8.0:
-			failures.append("brakes failed (still %.1f km/h)" % starter_car.speed_kmh())
+		print("DRIVETEST: braked to %.1f km/h in %.1f s" %
+				[starter_car.speed_kmh(), brake_frames / 60.0])
+		if brake_frames >= 60 * 8:
+			failures.append("brakes failed (still %.1f km/h after 8 s)" %
+					starter_car.speed_kmh())
+		for i in range(60):
+			await get_tree().physics_frame
+		if starter_car.speed_kmh() > 6.0:
+			failures.append("car did not stay stopped (%.1f km/h)" %
+					starter_car.speed_kmh())
 
 	starter_car.exit()
 	await get_tree().create_timer(0.4).timeout

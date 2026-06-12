@@ -127,8 +127,10 @@ func tick(delta: float, throttle: float, parts: Dictionary, speed: float) -> flo
 		force *= clampf(1.0 - (load_rpm - MAX_RPM) / 500.0, 0.0, 1.0)
 
 	# --- Fuel ---
-	var burn := (0.0007 + 0.0048 * throttle * (rpm / MAX_RPM)) * lerpf(1.8, 1.0, carb_c)
-	tank.fluid = maxf(tank.fluid - burn * delta * 60.0 / 60.0, 0.0)
+	# ~1.3 L/km at cruise with a decent carb: a full 40 L tank is ~30 km,
+	# so fuel stays a real concern between gas stations.
+	var burn := (0.004 + 0.028 * throttle * (rpm / MAX_RPM)) * lerpf(1.8, 1.0, carb_c)
+	tank.fluid = maxf(tank.fluid - burn * delta, 0.0)
 
 	# --- Oil ---
 	var oil := engine.fluid
@@ -155,11 +157,11 @@ func tick(delta: float, throttle: float, parts: Dictionary, speed: float) -> flo
 	var wear_mult := 1.0 if oil_ok else 7.0
 	if heat > 118.0:
 		wear_mult += (heat - 118.0) * 0.25
-	engine.wear(delta * 0.012 * (rpm / 3000.0) * wear_mult)
-	plugs.wear(delta * 0.006 * (rpm / 3000.0))
-	carb.wear(delta * 0.004 * (rpm / 3000.0))
+	engine.wear(delta * 0.006 * (rpm / 3000.0) * wear_mult)
+	plugs.wear(delta * 0.005 * (rpm / 3000.0))
+	carb.wear(delta * 0.0035 * (rpm / 3000.0))
 	if filter:
-		filter.wear(delta * 0.018 * (abs_speed / 20.0))          # desert dust
+		filter.wear(delta * 0.010 * (abs_speed / 20.0))          # desert dust
 	if muffler:
 		muffler.wear(delta * 0.002)
 

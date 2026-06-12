@@ -111,6 +111,10 @@ func notify_part_gone(part: CarPart) -> void:
 			slots[sid]["part"] = null
 			if sid.begins_with("wheel"):
 				_drop_wheel_node(sid)
+			if sid == "hood":
+				hood_open = false
+				if _hood_marker:
+					_hood_marker.rotation = Vector3.ZERO
 			return
 
 
@@ -140,7 +144,7 @@ func _make_wheel_node(slot_id: String, marker: Node3D) -> VehicleWheel3D:
 	w.suspension_travel = 0.28
 	w.suspension_stiffness = 42.0
 	w.suspension_max_force = 9000.0
-	w.wheel_friction_slip = 2.4
+	w.wheel_friction_slip = 3.2
 	w.damping_compression = 0.9
 	w.damping_relaxation = 1.0
 	add_child(w)
@@ -180,6 +184,9 @@ func _physics_process(delta: float) -> void:
 		var back := Input.is_action_pressed("move_back")
 		steer_axis = Input.get_axis("move_right", "move_left")
 		handbrake = Input.is_action_pressed("jump")
+		# Exhausted drivers drift: fatigue has to matter behind the wheel.
+		if Game.fatigue < 20.0 and speed_kmh() > 20.0:
+			steer_axis += sin(Time.get_ticks_msec() * 0.0011) * 0.22 * (1.0 - Game.fatigue / 20.0)
 
 		var fspeed := forward_speed()
 		if fwd:
@@ -201,9 +208,9 @@ func _physics_process(delta: float) -> void:
 	engine_force = -force * signf(throttle) if throttle != 0.0 else 0.0
 
 	# Brakes: pedal, handbrake, light engine braking.
-	var brake_val := braking * 16.0
+	var brake_val := braking * 38.0
 	if handbrake:
-		brake_val = maxf(brake_val, 26.0)
+		brake_val = maxf(brake_val, 42.0)
 	if throttle == 0.0 and braking == 0.0:
 		brake_val = maxf(brake_val, 0.6 if sim.running else 1.4)
 	brake = brake_val
@@ -214,7 +221,7 @@ func _physics_process(delta: float) -> void:
 		if not is_instance_valid(w):
 			continue
 		if w.use_as_traction:
-			w.wheel_friction_slip = 1.1 if handbrake else 2.4
+			w.wheel_friction_slip = 1.4 if handbrake else 3.2
 		var part := get_part(sid)
 		if part:
 			w.wheel_radius = WHEEL_RADIUS if part.condition > 1.0 else 0.29
@@ -354,14 +361,16 @@ func _part_alive(slot_id: String) -> bool:
 
 
 func _maybe_tear(sid: String, part: CarPart, dmg: float, dv: Vector3) -> void:
-	if dmg < 16.0:
+	# Threshold tuned so panels survive parking-lot bumps (~15 km/h delta-v)
+	# but real crashes send them flying.
+	if dmg < 28.0:
 		return
 	var tearable: bool = part.part_id in PANEL_IDS
 	if part.part_id == "battery" and dmg > 40.0:
 		tearable = true
 	if not tearable:
 		return
-	var prob: float = clampf(dmg / 70.0 + (1.0 - part.condition / 100.0) * 0.45, 0.0, 0.92)
+	var prob: float = clampf(dmg / 90.0 + (1.0 - part.condition / 100.0) * 0.35, 0.0, 0.92)
 	if randf() > prob:
 		return
 	var out_dir := (part.global_position - global_position).normalized()

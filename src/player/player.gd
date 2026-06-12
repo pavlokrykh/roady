@@ -112,13 +112,18 @@ func _seated(_delta: float) -> void:
 	if Input.is_action_just_pressed("interact") and seat_car:
 		seat_car.exit()
 		return
-	current_prompt = "E get out · C start/stop · F lights · H horn · Space brake · Z sleep"
+	current_prompt = "E get out · C start/stop · F lights · H horn · R radio · Space brake · Z sleep"
 	if seat_car and not seat_car.sim.running and seat_car.sim.stall_reason != "":
 		pass
 	inspect_text = ""
 
 
 func sit_in(car: Car) -> void:
+	# A door on your lap blocks the windshield: leave big parts outside.
+	if hands is CarPart and (hands as CarPart).get_def().get("carry_mult", 1.0) < 0.95:
+		var part_name := (hands as CarPart).display_name()
+		_drop_hands(false)
+		Bus.toast.emit("Left the %s outside" % part_name)
 	mode = PMode.SEATED
 	seat_car = car
 	collision_layer = 0
@@ -146,14 +151,22 @@ func stand_at(world_pos: Vector3) -> void:
 
 func _deferred_reparent_to_world(world_pos: Vector3, car: Car) -> void:
 	var world := get_tree().current_scene
+	var yaw := global_basis.get_euler().y     # keep facing direction in world space
 	if get_parent():
 		get_parent().remove_child(self)
+	# The transform must be right BEFORE the body re-enters the physics
+	# space: re-adding it with the stale seat transform makes the solver
+	# depenetrate the (kinematic, immovable) player out of the cabin by
+	# hammering the car a meter into the ground.
+	transform = Transform3D(Basis(Vector3.UP, yaw), world_pos)
 	world.add_child(self)
-	global_position = world_pos
-	rotation = Vector3(0, rotation.y, 0)
-	collision_layer = 1 << 3
-	collision_mask = 1 | (1 << 1) | (1 << 2) | (1 << 5)
 	velocity = car.linear_velocity if car else Vector3.ZERO
+	# Re-enable collision one physics tick later, once move_and_slide has
+	# synced the new transform to the server — same stale-overlap hazard.
+	await get_tree().physics_frame
+	if mode == PMode.WALKING:
+		collision_layer = 1 << 3
+		collision_mask = 1 | (1 << 1) | (1 << 2) | (1 << 5)
 
 
 # -------------------------------------------------------------- interaction
@@ -333,10 +346,13 @@ func _drop_hands(with_toss: bool) -> void:
 	var thing := hands
 	hands = null
 	var world := get_tree().current_scene
-	var xform := Transform3D(Basis(), camera.global_position + camera.global_basis * Vector3(0.2, -0.2, -0.9))
+	var drop_pos := camera.global_position + camera.global_basis * Vector3(0.2, -0.2, -0.9)
 	var vel := velocity
 	if seat_car:
+		# Toss out the driver's window, never inside the chassis collider.
+		drop_pos = seat_car.global_position - seat_car.global_basis.x * 2.0 + Vector3.UP * 1.1
 		vel = seat_car.linear_velocity
+	var xform := Transform3D(Basis(), drop_pos)
 	if with_toss:
 		vel += -camera.global_basis.z * 2.0
 	if thing is CarPart:
